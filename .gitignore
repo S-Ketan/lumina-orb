@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Private: never publish what Lumina remembers, hears or is configured with
+.openjarvis/
+USER.md
+SOUL.md
+MEMORY.md
+memory_facts.jsonl
+config.toml
+*.log
+.env
+*.wav

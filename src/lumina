@@ -1,0 +1,37 @@
+#!/bin/bash
+# Lumina: open her, or run one of the commands below.
+APP="$HOME/.local/share/lumina"
+VENV="$HOME/.openjarvis/.venv/bin"
+read -r -a SAVED < "$APP/options" 2>/dev/null   # "--computer" or nothing
+
+case "${1:-}" in
+    ""|--*)
+        exec /usr/bin/python3 "$APP/lumina_orb.py" "${SAVED[@]}" "$@" ;;
+    terminal)
+        shift
+        exec "$VENV/python" "$APP/lumina_voice.py" -m qwen3.5:4b --skip-runtime-panel "${SAVED[@]}" "$@" ;;
+    claps)
+        case "${2:-}" in
+            on)   exec systemctl --user enable --now lumina-clap ;;
+            off)  exec systemctl --user disable --now lumina-clap ;;
+            test) exec "$VENV/python" "$APP/lumina_clap.py" --test "${@:3}" ;;
+            *)    exec systemctl --user status lumina-clap --no-pager ;;
+        esac ;;
+    log)
+        exec tail -n "${2:-40}" "$HOME/.openjarvis/lumina.log" ;;
+    help|-h)
+        cat <<'HELP'
+lumina                  open Lumina, or make her listen if she's open
+lumina terminal         use her in this terminal instead
+lumina claps on|off     turn the double clap on or off
+lumina claps test       check whether your claps are heard
+lumina memory list      see what she remembers (memory clear erases it)
+lumina doctor           check the installation
+lumina log              see what she heard and did last
+
+Anything else is passed to OpenJarvis, for example: lumina config set ...
+HELP
+        ;;
+    *)
+        exec "$VENV/jarvis" "$@" ;;
+esac

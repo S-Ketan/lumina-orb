@@ -1,0 +1,40 @@
+"""Text handling that doesn't need a microphone or a model."""
+
+import pathlib
+import sys
+
+import pytest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "src"))
+import lumina_voice as voice  # noqa: E402
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("I'm **Lumina**, hello.", "I'm Lumina, hello."),
+    ("- Open `Files`\n- Click it", "Open Files. Click it"),
+    ("3 * 4 is 12", "3 times 4 is 12"),
+    ("Your folder is ros2_ws", "Your folder is ros2_ws"),
+])
+def test_formatting_is_not_read_out(written, spoken):
+    assert voice.speakable(written) == spoken
+
+
+def test_command_is_shown_exactly():
+    prompt = "Allow execution of tool 'shell_exec' with args {'command': \"rm 'a b' && ls\"}?"
+    assert voice.readable_request(prompt) == "rm 'a b' && ls"
+
+
+def test_anything_unusual_is_shown_in_full():
+    prompt = "Allow execution of tool 'other' with args {'x': 1}?"
+    assert voice.readable_request(prompt) == prompt
+
+
+def test_own_words_are_recognised(monkeypatch):
+    monkeypatch.setattr(voice, "LAST_REPLY", "The history of robotics is long and interesting.")
+    assert voice.echo_of_reply("history of robotics is long")
+    assert not voice.echo_of_reply("what about my files")
+
+
+def test_stop_and_goodbye():
+    assert voice.plain("Lumina, stop!") in voice.PAUSE_WORDS
+    assert voice.plain("Goodbye, Lumina.") in voice.QUIT_WORDS
