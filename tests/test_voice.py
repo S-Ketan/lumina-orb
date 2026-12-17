@@ -38,3 +38,15 @@ def test_own_words_are_recognised(monkeypatch):
 def test_stop_and_goodbye():
     assert voice.plain("Lumina, stop!") in voice.PAUSE_WORDS
     assert voice.plain("Goodbye, Lumina.") in voice.QUIT_WORDS
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("gedit '/home/me/Desktop/my notes.txt'", True),
+    ("/usr/bin/gedit notes.txt", True),
+    ("gedit notes.txt; rm notes.txt", False),
+    ("ls gedit", False),
+    ("gedit $(cat list)", False),
+    ("gedit 'unfinished", False),
+])
+def test_only_plain_app_launches_are_left_running(command, expected):
+    assert voice.opens_window(command, {"gedit"}) is expected

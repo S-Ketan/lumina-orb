@@ -22,17 +22,20 @@ import atexit
 import collections
 import contextlib
 import difflib
+import glob
 import io
 import json
 import os
 import queue
 import re
 import select
+import shlex
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -332,6 +335,53 @@ COMPUTER_OPTIONS = ["--agent", "orchestrator",
                     "--tools", "shell_exec,file_read,think"]
 
 
+def desktop_apps():
+    """Names of the commands that open a window, from the installed app menu."""
+    folders = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    folders += [os.path.expanduser("~/.local/share"), "/var/lib/snapd/desktop"]
+    names = set()
+    for folder in folders:
+        for path in glob.glob(os.path.join(folder, "applications", "*.desktop")):
+            with contextlib.suppress(OSError, ValueError):
+                with open(path, errors="replace") as file:
+                    entry = file.read()
+                start = re.search(r"^Exec=(.+)$", entry, re.M)
+                if start and not re.search(r"^Terminal=true", entry, re.M | re.I):
+                    words = [word for word in shlex.split(start[1]) if "=" not in word]
+                    words = words[1:] if words[:1] == ["env"] else words
+                    names.add(os.path.basename(words[0]))
+    # These also run things that aren't apps.
+    return names - {"sh", "bash", "env", "python", "python3", "java", "flatpak", "snap",
+                    "sudo", "pkexec", "gnome-terminal"}
+
+
+def opens_window(command, apps):
+    """True if the whole command just starts one desktop app."""
+    if re.search(r"[|;&<>`$()\n]", command):
+        return False
+    with contextlib.suppress(ValueError):
+        words = shlex.split(command)
+        return bool(words) and os.path.basename(words[0]) in apps
+    return False
+
+
+def describe_result(result):
+    """Say plainly whether a command worked. OpenJarvis leaves that out."""
+    import dataclasses
+
+    code = (result.metadata or {}).get("returncode")
+    if code is None or code == -1:
+        return result  # not run, or timed out: already explained in words
+    if code == 0 and result.content == "(no output)":
+        text = ("The command worked. It printed nothing, which is normal when opening "
+                "an app or file. Tell the user it is done.")
+    elif code == 0:
+        text = "The command worked. Its output, which may include harmless warnings:\n" + result.content
+    else:
+        text = f"The command failed with exit code {code}. Output:\n{result.content}"
+    return dataclasses.replace(result, content=text)
+
+
 def allow_desktop_apps():
     """Let approved commands open windows, and ask for approval clearly.
 
@@ -363,6 +413,35 @@ def allow_desktop_apps():
         ))
 
     tool.spec = property(spec)
+
+    original_execute, original_run = tool.execute, shell_exec._run_shell
+    apps = desktop_apps()
+
+    def execute(self, **params):
+        return describe_result(original_execute(self, **params))
+
+    def run_shell(command, timeout, cwd, env):
+        """Start an app without waiting for its window to be closed.
+
+        OpenJarvis would wait 30 seconds, then close the app and report a failure.
+        """
+        if not opens_window(command, apps):
+            return original_run(command, timeout, cwd, env)
+        with tempfile.TemporaryFile() as output:
+            app = subprocess.Popen(command, shell=True, cwd=cwd, env=env,
+                                   stdin=subprocess.DEVNULL, stdout=output,
+                                   stderr=output, start_new_session=True)
+            try:
+                code = app.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                return subprocess.CompletedProcess(
+                    command, 0, "The app is open and still running.", "")
+            output.seek(0)
+            text = output.read(20000).decode(errors="replace")
+            return subprocess.CompletedProcess(command, code, "", text)
+
+    tool.execute = execute
+    shell_exec._run_shell = run_shell
 
     def two_tones():
         rate = 24000
