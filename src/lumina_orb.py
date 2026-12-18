@@ -456,6 +456,9 @@ class Lumina(Gtk.Window):
             self.show_card()
         if "ask" in event:
             # No hyphens where a long command wraps: it must read exactly as it runs.
+            saving = event["ask"].startswith(("Save a new file", "Save a file"))
+            self.ask_title.set_text("Save this file?" if saving
+                                    else "Run this on your laptop?")
             self.command.set_markup('<span font_family="monospace" insert_hyphens="false">'
                                     + GLib.markup_escape_text(event["ask"]) + "</span>")
             self._fit(self.command_scroll, self.command)

@@ -50,3 +50,14 @@ def test_stop_and_goodbye():
 ])
 def test_only_plain_app_launches_are_left_running(command, expected):
     assert voice.opens_window(command, {"gedit"}) is expected
+
+
+def test_saving_a_file_is_described_plainly(tmp_path, monkeypatch):
+    monkeypatch.setattr(voice, "desktop_folder", lambda: str(tmp_path))
+    details = {"path": "essay.txt", "content": "Robots are useful. " * 50}
+    prompt = f"Allow execution of tool 'file_write' with args {details}?"
+    shown = voice.readable_request(prompt)
+    assert shown.startswith(f"Save a new file as\n{tmp_path}/essay.txt")
+    assert "150 words" in shown
+    (tmp_path / "essay.txt").write_text("mine")
+    assert "already exists" in voice.readable_request(prompt)

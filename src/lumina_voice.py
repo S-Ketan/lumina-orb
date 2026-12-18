@@ -332,7 +332,7 @@ class Interrupted(BaseException):
 
 
 COMPUTER_OPTIONS = ["--agent", "orchestrator",
-                    "--tools", "shell_exec,file_read,think"]
+                    "--tools", "shell_exec,file_read,file_write,think"]
 
 
 def desktop_apps():
@@ -363,6 +363,66 @@ def opens_window(command, apps):
         words = shlex.split(command)
         return bool(words) and os.path.basename(words[0]) in apps
     return False
+
+
+def desktop_folder():
+    """The desktop folder's real path, which has another name in some languages."""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        found = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True,
+                               text=True, timeout=5).stdout.strip()
+        if found and os.path.isdir(found):
+            return found
+    return os.path.expanduser("~/Desktop")
+
+
+def full_path(path):
+    """Where a file the model names will really go."""
+    path = os.path.expanduser(str(path or "").strip())
+    if path and not os.path.isabs(path):
+        path = os.path.join(desktop_folder(), path)
+    return os.path.normpath(path) if path else ""
+
+
+def save_new_files_only():
+    """Let OpenJarvis's file_write save new files, with approval, and nothing else.
+
+    On its own it overwrites files without asking. Here it always asks, never
+    replaces or adds to an existing file, and understands ~ and plain names.
+    """
+    import dataclasses
+
+    from openjarvis.core.types import ToolResult
+    from openjarvis.tools.file_write import FileWriteTool
+
+    tool = FileWriteTool
+    original_spec, original_execute = tool.spec.fget, tool.execute
+    desktop, home = desktop_folder(), os.path.expanduser("~")
+
+    def spec(self):
+        original = original_spec(self)
+        return dataclasses.replace(
+            original, requires_confirmation=True,
+            description=(
+                "Save text as a NEW file, for example an essay or notes. The user "
+                f"approves it first. Their home folder is {home} and their desktop "
+                f"is {desktop}. A plain file name goes on the desktop. Existing files "
+                "are never replaced: pick a new name if one exists."))
+
+    def execute(self, **params):
+        path = full_path(params.get("path"))
+        if path and os.path.lexists(path):
+            return ToolResult(tool_name="file_write", success=False, content=(
+                f"Not saved: {path} already exists, and existing files are never "
+                "replaced. Ask the user for another name."))
+        params.update(path=path, mode="write")
+        result = original_execute(self, **params)
+        if result.success:
+            return dataclasses.replace(
+                result, content=f"The file was saved as {path}. Tell the user it is done.")
+        return dataclasses.replace(result, content="Not saved: " + result.content)
+
+    tool.spec = property(spec)
+    tool.execute = execute
 
 
 def describe_result(result):
@@ -442,6 +502,7 @@ def allow_desktop_apps():
 
     tool.execute = execute
     shell_exec._run_shell = run_shell
+    save_new_files_only()
 
     def two_tones():
         rate = 24000
@@ -481,6 +542,17 @@ def allow_desktop_apps():
         ToolExecutor.__init__ = init
 
 
+def save_request(details):
+    """Describe a file Lumina wants to save: where, how long, and how it starts."""
+    path, text = full_path(details.get("path")), str(details.get("content", ""))
+    if os.path.lexists(path):
+        return (f"Save a file as\n{path}\n\nA file with that name already exists. "
+                "Lumina won't replace it, so this will do nothing.")
+    start = text[:400].rstrip() + ("\n..." if len(text) > 400 else "")
+    words = len(text.split())
+    return f"Save a new file as\n{path}\n\n{words:,} words, starting:\n{start}"
+
+
 def readable_request(prompt):
     """Turn OpenJarvis's approval text into the plain command, with nothing hidden."""
     found = re.fullmatch(
@@ -488,6 +560,8 @@ def readable_request(prompt):
     if found:
         with contextlib.suppress(ValueError, SyntaxError):
             details = ast.literal_eval(found[2])
+            if found[1] == "file_write" and "content" in details:
+                return save_request(details)
             if found[1] == "shell_exec" and "command" in details:
                 command = str(details.pop("command"))
                 extra = [f"{key}: {value}" for key, value in details.items()]
