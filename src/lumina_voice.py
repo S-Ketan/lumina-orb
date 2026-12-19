@@ -688,8 +688,21 @@ def record_speech(stop, wait=8.0, pause=1.0, longest=30.0, start=()):
 LAST_REPLY = ""
 PAUSE_WORDS = {"stop", "stop it", "stop listening", "stop talking", "be quiet", "quiet",
                "never mind", "nevermind", "cancel", "nothing", "go to sleep"}
-QUIT_WORDS = {"exit", "quit", "goodbye", "good bye", "bye", "bye bye", "close",
-              "shut down", "turn off", "close yourself"}
+# Ways of asking Lumina to close. Only the whole request counts, so "close the
+# file" or "shut down my computer" never close her.
+QUIT_WORDS = {
+    "exit", "quit", "close", "leave", "dismiss", "go away", "go to sleep now",
+    "goodbye", "good bye", "bye", "bye bye", "see you", "see you later", "see ya",
+    "good night", "that's all", "that is all", "that's it", "i'm done", "we're done",
+    "close yourself", "close down", "close you", "close the orb", "close the app",
+    "close this app", "quit yourself", "exit yourself", "shut down", "shut yourself down",
+    "shut yourself off", "shut off", "turn off", "turn yourself off", "switch off",
+    "switch yourself off", "power off", "log off", "sign off",
+}
+POLITE = ("you can", "can you", "could you", "would you", "will you", "please",
+          "i want you to", "i'd like you to", "go ahead and", "just", "now", "for now",
+          "for today", "thanks", "thank you", "and", "then", "okay", "alright", "yes",
+          "you may", "time to", "it's time to", "let's", "we can")
 NOISE_WORDS = {"", "you", "thank you", "thanks for watching", "thank you for watching",
                "thank you very much"}  # what Whisper writes for silence or noise
 
@@ -698,6 +711,14 @@ def plain(text):
     words = re.sub(r"[^\w\s']", " ", text.lower()).split()
     names = {"lumina", "jarvis", "hey", "ok", "okay", "please"}
     return " ".join(word for word in words if word not in names)
+
+
+def wants_to_close(text):
+    """True if the whole request means: close Lumina."""
+    words = " " + plain(text) + " "
+    for polite in sorted(POLITE, key=len, reverse=True):
+        words = words.replace(f" {polite} ", " ")
+    return " ".join(words.split()) in QUIT_WORDS
 
 
 def echo_of_reply(text):
@@ -748,8 +769,8 @@ def listen_now(console, session, lead, with_beep=True, start=()):
     ).text.strip()
 
     words = plain(text)
-    if words in QUIT_WORDS:
-        return "/quit"
+    if wants_to_close(text):
+        return text  # read_voice_input says goodbye and closes
     if words in PAUSE_WORDS or words in NOISE_WORDS or echo_of_reply(text):
         console.print(f"[dim](Heard \"{_safe(text)}\". Waiting.)[/dim]")
         return None
@@ -899,6 +920,10 @@ def install(lead, listener, listen=False, hands_free=False, claps=None):
             console.print(f"[yellow]Couldn't listen: {_safe(exc)}[/yellow]")
             FACE.send(error=f"I couldn't listen: {exc}")
             return None
+        if isinstance(text, str) and wants_to_close(text):
+            with contextlib.suppress(Exception):
+                speak("Goodbye!", console, session)
+            return "/quit"
         if isinstance(text, str) and not text.startswith("/"):
             state["answering"] = True
             FACE.send(state="thinking")

@@ -61,3 +61,21 @@ def test_saving_a_file_is_described_plainly(tmp_path, monkeypatch):
     assert "150 words" in shown
     (tmp_path / "essay.txt").write_text("mine")
     assert "already exists" in voice.readable_request(prompt)
+
+
+@pytest.mark.parametrize("said", [
+    "Goodbye, Lumina.", "Lumina, close yourself.", "You can close now, thanks.",
+    "Could you please shut down?", "OK, that's all for now.", "Turn yourself off.",
+    "Bye bye!", "Exit", "Close.", "Alright, I'm done. Thank you!", "Good night Lumina",
+])
+def test_asking_her_to_close(said):
+    assert voice.wants_to_close(said)
+
+
+@pytest.mark.parametrize("said", [
+    "Close the file on my desktop.", "Shut down my computer.", "Turn off the lights.",
+    "How do I exit vim?", "What does goodbye mean in German?", "Close Firefox.",
+    "Stop.", "Never mind.", "Don't close yet.", "Say goodbye to my friend.",
+])
+def test_other_requests_do_not_close_her(said):
+    assert not voice.wants_to_close(said)

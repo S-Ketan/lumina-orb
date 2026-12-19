@@ -63,7 +63,9 @@ mentions Lumina.
 | `lumina log` | See what she heard and did last |
 | `lumina help` | List everything |
 
-Say "stop" to make her wait and "goodbye" to close her. Right-click the sun for a menu.
+Say "stop" to make her wait. To close her, ask in your own words, spoken or typed, such as
+"goodbye", "you can close now" or "that's all". Requests about something else, like
+"close the file", don't close her. Right-click the sun for a menu.
 
 If talking over her doesn't stop her, run `./install.sh --sensitivity 5`. If coughs or
 noises stop her, use 3. The default is 4. For one session only: `lumina --sensitivity 5`.
