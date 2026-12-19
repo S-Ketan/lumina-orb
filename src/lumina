@@ -3,13 +3,14 @@
 APP="$HOME/.local/share/lumina"
 VENV="$HOME/.openjarvis/.venv/bin"
 read -r -a SAVED < "$APP/options" 2>/dev/null   # "--computer" or nothing
+read -r -a VOICE < "$APP/voice-options" 2>/dev/null   # "--sensitivity 4"
 
 case "${1:-}" in
     ""|--*)
         exec /usr/bin/python3 "$APP/lumina_orb.py" "${SAVED[@]}" "$@" ;;
     terminal)
         shift
-        exec "$VENV/python" "$APP/lumina_voice.py" -m qwen3.5:4b --skip-runtime-panel "${SAVED[@]}" "$@" ;;
+        exec "$VENV/python" "$APP/lumina_voice.py" -m qwen3.5:4b --skip-runtime-panel "${SAVED[@]}" "${VOICE[@]}" "$@" ;;
     claps)
         case "${2:-}" in
             on)   exec systemctl --user enable --now lumina-clap ;;

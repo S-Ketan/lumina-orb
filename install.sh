@@ -6,6 +6,7 @@
 #   ./install.sh --computer        let her read files and run approved commands
 #   ./install.sh --no-computer     conversation only (the default)
 #   ./install.sh --threshold 0.4   clap sensitivity (lower is more sensitive)
+#   ./install.sh --sensitivity 5   how easily talking interrupts her (default 4)
 #   ./install.sh --remove          uninstall Lumina (keeps OpenJarvis)
 set -euo pipefail
 
@@ -17,7 +18,7 @@ MENU="$HOME/.local/share/applications/lumina.desktop"
 ICON="$HOME/.local/share/icons/hicolor/scalable/apps/lumina.svg"
 VENV="$HOME/.openjarvis/.venv/bin"
 
-computer="" threshold="" remove=0
+computer="" threshold="" sensitivity="" remove=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --computer) computer=yes ;;
@@ -25,6 +26,9 @@ while [ $# -gt 0 ]; do
         --threshold)
             threshold="${2:-}"; shift
             [[ "$threshold" =~ ^[0-9]*\.?[0-9]+$ ]] || { echo "--threshold needs a number, such as 0.25"; exit 2; } ;;
+        --sensitivity)
+            sensitivity="${2:-}"; shift
+            [[ "$sensitivity" =~ ^[0-9]*\.?[0-9]+$ ]] || { echo "--sensitivity needs a number, such as 4"; exit 2; } ;;
         --remove) remove=1 ;;
         *) echo "Unknown option: $1"; exit 2 ;;
     esac
@@ -51,7 +55,7 @@ if [ "$remove" = 1 ]; then
     stop_service lumina-clap
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     rm -f "$BIN/lumina" "$MENU" "$ICON"
-    for file in lumina_orb.py lumina_voice.py lumina_clap.py options; do rm -f "$APP/$file"; done
+    for file in lumina_orb.py lumina_voice.py lumina_clap.py lumina_pdf.py options voice-options; do rm -f "$APP/$file"; done
     rmdir "$APP" 2>/dev/null || true
     echo "Lumina is removed. OpenJarvis and her memories are still there."
     exit 0
@@ -66,7 +70,10 @@ if [ -f "$unit" ]; then
     [ -n "$computer" ] || { [[ "$line" == *--computer* ]] && computer=yes || computer=no; }
     [ -n "$threshold" ] || { [[ "$line" =~ --threshold\ ([0-9.]+) ]] && threshold="${BASH_REMATCH[1]}"; } || true
 fi
-computer="${computer:-no}" threshold="${threshold:-0.25}"
+if [ -z "$sensitivity" ] && [[ "$(cat "$APP/voice-options" 2>/dev/null)" =~ --sensitivity\ ([0-9.]+) ]]; then
+    sensitivity="${BASH_REMATCH[1]}"
+fi
+computer="${computer:-no}" threshold="${threshold:-0.25}" sensitivity="${sensitivity:-4}"
 
 if ! /usr/bin/python3 -c "import cairo, gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk" 2>/dev/null \
     || ! command -v parec >/dev/null; then
@@ -76,12 +83,13 @@ fi
 
 close_open_windows
 mkdir -p "$APP" "$BIN" "$(dirname "$MENU")" "$(dirname "$ICON")"
-cp "$SRC"/lumina_orb.py "$SRC"/lumina_voice.py "$SRC"/lumina_clap.py "$APP/"
+cp "$SRC"/lumina_orb.py "$SRC"/lumina_voice.py "$SRC"/lumina_clap.py "$SRC"/lumina_pdf.py "$APP/"
 cp "$SRC/lumina" "$BIN/lumina"
 cp "$SRC/lumina.svg" "$ICON"
 
 chmod +x "$BIN/lumina"
 if [ "$computer" = yes ]; then echo "--computer" > "$APP/options"; else : > "$APP/options"; fi
+echo "--sensitivity $sensitivity" > "$APP/voice-options"
 cat > "$MENU" <<END
 [Desktop Entry]
 Type=Application
@@ -108,4 +116,5 @@ echo
 echo "Lumina is ready. Clap twice, open her from your apps, or type: lumina"
 [ "$computer" = yes ] && echo "Computer access: on (she asks before each command)" || echo "Computer access: off"
 echo "Clap sensitivity: $threshold"
+echo "Interrupt sensitivity: $sensitivity (higher is easier)"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Open a new terminal before typing lumina." ;; esac

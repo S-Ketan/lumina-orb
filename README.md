@@ -65,11 +65,16 @@ mentions Lumina.
 
 Say "stop" to make her wait and "goodbye" to close her. Right-click the sun for a menu.
 
+If talking over her doesn't stop her, run `./install.sh --sensitivity 5`. If coughs or
+noises stop her, use 3. The default is 4. For one session only: `lumina --sensitivity 5`.
+
 ## Computer access
 
 This is **off by default**. `./install.sh --computer` lets her read files and run
 shell commands as your user.
 
+- She can save **new** text, Markdown and PDF files, after you approve each one. She
+  never replaces or adds to an existing file.
 - She asks before every command. An approved command can delete or change anything
   you can, and small models make mistakes, so read it first.
 - **Reading files doesn't ask.** OpenJarvis blocks some sensitive files, but that
@@ -97,6 +102,7 @@ install it.
 | `src/lumina_orb.py` | The window (GTK 3, drawn with Cairo) |
 | `src/lumina_voice.py` | Listening, speaking, interrupting and approvals |
 | `src/lumina_clap.py` | The clap detector and its background service |
+| `src/lumina_pdf.py` | Turns text she writes into a PDF |
 | `src/lumina` | The `lumina` command |
 
 After a change, run `./install.sh` again. To use another model, change `qwen3.5:4b`

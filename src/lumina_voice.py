@@ -9,7 +9,7 @@ Started by the orb, or by `lumina terminal`. Options:
        --computer         let Lumina read files and run commands you approve
        --hands-free       also listen again after every reply
        --lead 1.0         longer silence before replies (default 0.6 seconds)
-       --sensitivity 3    easier to interrupt (default 2; 1 is harder)
+       --sensitivity 5    easier to interrupt (default 4; 3 is harder)
        --headphones       skip echo removal (only with headphones on)
        --no-interrupt     turn off interrupting by voice
 
@@ -89,11 +89,14 @@ def start_echo_removal():
 class Listener:
     """Watches the microphone and sets `heard` when someone talks."""
 
-    def __init__(self, sensitivity=2.0):
+    def __init__(self, sensitivity=4.0):
         from faster_whisper.vad import get_vad_model
 
         self.vad = get_vad_model()
+        # Higher sensitivity: quieter sound, and less of it, counts as speech.
         self.min_level = 0.01 / sensitivity
+        self.needed = max(4, round(NEEDED - 1.5 * (sensitivity - 2)))
+        self.likely = min(0.5, 0.65 - 0.075 * sensitivity)
         self.heard = threading.Event()
         self.played = collections.deque(maxlen=3)  # (start time, sound) pairs
         self._done = threading.Event()
@@ -135,10 +138,10 @@ class Listener:
         import numpy as np
 
         levels = [float(np.sqrt(np.mean(b * b))) for b in blocks[-RECENT:]]
-        if sum(level > self.min_level for level in levels) < NEEDED:
+        if sum(level > self.min_level for level in levels) < self.needed:
             return False
         probability = self.vad(np.concatenate(blocks)).reshape(-1)[-RECENT:]
-        return int((probability > 0.5).sum()) >= NEEDED
+        return int((probability > self.likely).sum()) >= self.needed
 
     def _run(self):
         try:
@@ -170,7 +173,8 @@ class Listener:
             if len(heard) >= WINDOW and len(heard) % 2 == 0:
                 levels = np.array([np.sqrt(np.mean(b * b)) for b in heard])
                 speech = self.vad(np.concatenate(heard)).reshape(-1)
-                if int(((speech > 0.6) & (levels > self.min_level)).sum()) >= 8:
+                if int(((speech > self.likely + 0.1) & (levels > self.min_level)).sum()
+                       ) >= self.needed - 1:
                     result = heard
                     break
             if len(heard) >= look:
@@ -405,8 +409,10 @@ def save_new_files_only():
             description=(
                 "Save text as a NEW file, for example an essay or notes. The user "
                 f"approves it first. Their home folder is {home} and their desktop "
-                f"is {desktop}. A plain file name goes on the desktop. Existing files "
-                "are never replaced: pick a new name if one exists."))
+                f"is {desktop}. A plain file name goes on the desktop. For a PDF, end "
+                "the name with .pdf and write the content as plain text or simple "
+                "Markdown: it is turned into a real PDF. Otherwise use .txt or .md. "
+                "Existing files are never replaced: pick a new name if one exists."))
 
     def execute(self, **params):
         path = full_path(params.get("path"))
@@ -415,6 +421,8 @@ def save_new_files_only():
                 f"Not saved: {path} already exists, and existing files are never "
                 "replaced. Ask the user for another name."))
         params.update(path=path, mode="write")
+        if path.lower().endswith(".pdf"):
+            return save_pdf(self, path, str(params.get("content") or ""))
         result = original_execute(self, **params)
         if result.success:
             return dataclasses.replace(
@@ -423,6 +431,31 @@ def save_new_files_only():
 
     tool.spec = property(spec)
     tool.execute = execute
+
+
+def save_pdf(tool, path, text):
+    """Make a real PDF with lumina_pdf.py, after the same checks file_write makes."""
+    from pathlib import Path
+
+    from openjarvis.core.types import ToolResult
+    from openjarvis.security.file_policy import is_sensitive_file
+
+    def answer(ok, text):
+        return ToolResult(tool_name="file_write", success=ok, content=text)
+
+    if is_sensitive_file(Path(path)) or not tool._is_path_allowed(Path(path)):
+        return answer(False, f"Not saved: {path} is not allowed.")
+    if not os.path.isdir(os.path.dirname(path)):
+        return answer(False, f"Not saved: the folder {os.path.dirname(path)} doesn't exist.")
+    maker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lumina_pdf.py")
+    try:
+        done = subprocess.run(["/usr/bin/python3", maker, path], input=text, text=True,
+                              capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as problem:
+        return answer(False, f"Not saved: the PDF couldn't be made ({problem}).")
+    if done.returncode:
+        return answer(False, f"Not saved: {done.stderr.strip() or 'the PDF failed'}")
+    return answer(True, f"The PDF was saved as {path}. Tell the user it is done.")
 
 
 def describe_result(result):
@@ -550,7 +583,8 @@ def save_request(details):
                 "Lumina won't replace it, so this will do nothing.")
     start = text[:400].rstrip() + ("\n..." if len(text) > 400 else "")
     words = len(text.split())
-    return f"Save a new file as\n{path}\n\n{words:,} words, starting:\n{start}"
+    kind = "PDF" if path.lower().endswith(".pdf") else "file"
+    return f"Save a new {kind} as\n{path}\n\n{words:,} words, starting:\n{start}"
 
 
 def readable_request(prompt):
@@ -885,7 +919,7 @@ def install(lead, listener, listen=False, hands_free=False, claps=None):
 def main():
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--lead", type=float, default=0.6)
-    parser.add_argument("--sensitivity", type=float, default=2.0)
+    parser.add_argument("--sensitivity", type=float, default=4.0)
     parser.add_argument("--listen", action="store_true")
     parser.add_argument("--computer", action="store_true")
     parser.add_argument("--hands-free", action="store_true")

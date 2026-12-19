@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Lumina: a small sun in the corner of your screen that you can talk to.
 
-Run:      lumina [--computer] [--hands-free]
+Run:      lumina [--computer] [--hands-free] [--sensitivity 5]
 Needs:    lumina_voice.py in the same folder
 
 If Lumina is already open, running this again makes her listen.
@@ -9,6 +9,7 @@ The window only draws and passes on clicks. lumina_voice.py does the rest.
 """
 
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -138,7 +139,7 @@ class Sun(Gtk.DrawingArea):
         step, self.last = min(now - self.last, 0.2), now
         self.clock += 0 if self.still else step
         ease = 1.0 if self.still else 1 - math.exp(-step * 6)
-        self.now = [a + (b - a) * ease for a, b in zip(self.now, self._look())]
+        self.now = [a + (b - a) * ease for a, b in zip(self.now, self._look(), strict=True)]
         self.level += (self.target - self.level) * (1 - math.exp(-step * 16))
         self.target *= math.exp(-step * 5)
         self.queue_draw()
@@ -412,6 +413,7 @@ class Lumina(Gtk.Window):
         command += ["--computer"] if self.options.computer else []
         command += ["--hands-free"] if self.options.hands_free else []
         command += ["--listen"] if self.options.listen else []
+        command += self.options.voice  # such as --sensitivity 5
         self.got_ready = False
         try:
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE,
@@ -456,7 +458,7 @@ class Lumina(Gtk.Window):
             self.show_card()
         if "ask" in event:
             # No hyphens where a long command wraps: it must read exactly as it runs.
-            saving = event["ask"].startswith(("Save a new file", "Save a file"))
+            saving = event["ask"].startswith("Save a ")
             self.ask_title.set_text("Save this file?" if saving
                                     else "Run this on your laptop?")
             self.command.set_markup('<span font_family="monospace" insert_hyphens="false">'
@@ -645,7 +647,12 @@ def main():
     parser.add_argument("--computer", action="store_true")
     parser.add_argument("--hands-free", action="store_true")
     parser.add_argument("--listen", action="store_true", help="listen as soon as she opens")
-    options = parser.parse_args()
+    options, voice_options = parser.parse_known_args()
+    saved = os.path.join(HERE, "voice-options")  # written by install.sh
+    with contextlib.suppress(OSError):
+        with open(saved) as file:
+            voice_options = file.read().split() + voice_options
+    options.voice = voice_options
     if wake_open_copy():
         print("Lumina is already open: told her to listen.")
         return
